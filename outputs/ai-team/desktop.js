@@ -57,7 +57,30 @@ createApp({components:{MessageCopy,ConversationSearch,TaskManager,ConnectionPane
   function readNotice(){if(!selected.value||lastHistoryTask.value!==selected.value.id||lastSyncError.value||document.hidden||!autoScroll)return;delete notices.value[selected.value.id];notices.value={...notices.value};try{localStorage.setItem('tongpin-notices',JSON.stringify(notices.value));}catch{}}
   function observeRuntime(id,data){if(selected.value?.id===id){taskAttention.value=!!data.requestsPending;if(Array.isArray(data.requests))pendingCards.value=data.requests;}const turns=data.turns||[],next=turns.find(t=>t.id===data.activeTurnId)||data.latestTurn||turns.findLast(t=>t.status==='inProgress')||[...turns].sort((a,b)=>{const time=t=>typeof t.startedAt==='number'?t.startedAt:Date.parse(t.startedAt)||0;return time(b)-time(a);})[0];if(selected.value?.id===id&&(next||data.requestsPending!==undefined))currentRuntime.value={latestTurn:next,requestsPending:!!data.requestsPending,turns:data.turns||currentRuntime.value.turns||[]};if(next||data.requestsPending!==undefined){const row=rows.value.find(t=>t.id===id);taskStates.value={...taskStates.value,[id]:{latestTurn:next,requestsPending:!!data.requestsPending,preview:data.preview??[...(data.data||[])].reverse().find(i=>i.type==='agentMessage'&&i.text?.trim()&&!i.questions?.length)?.text?.split('```')[0].replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[*_`#]/g,'').replace(/\s+/g,' ').trim().slice(0,220)??taskStates.value[id]?.preview??'',sourceUpdatedAt:row?.updatedAt,fetchedAt:Date.now()}};}if(next){const value={...next,requestsPending:data.requestsPending},notice=turnNotice(observed.get(id),value);observed.set(id,value);try{localStorage.setItem('tongpin-observed',JSON.stringify([...observed].slice(-100)));}catch{}if(notice)publishNotice(id,notice);}if(receipts.value[id]){receipts.value={...receipts.value,[id]:deliveryState(receipts.value[id],data)};saveReceipts();}if(selected.value?.id===id&&view.value!=='profile'&&(!window.matchMedia('(max-width:760px)').matches||mobileChat.value))readNotice();}
   function saveReceipts(){try{localStorage.setItem('tongpin-receipts',JSON.stringify(receipts.value));}catch{}}
-  async function checkReceipts(){for(const [id,receipt] of Object.entries(receipts.value)){if(!['sending','accepted','running','attention','unknown'].includes(receipt.state)||!receipt.requestId)continue;try{const result=await request('desktop/receipt?requestId='+encodeURIComponent(receipt.requestId));receipts.value={...receipts.value,[id]:{...receipt,...result}};if(result.state!==receipt.state&&['completed','failed','interrupted','attention'].includes(result.state)){publishNotice(id,{kind:result.state,turnId:result.turnId});}if(['accepted','running','attention','completed','failed','interrupted'].includes(result.state)){const sentText=result.text??receipt.text;attachments.clearSent(id,result.attachmentIds||receipt.attachmentIds||[]);if(typeof sentText==='string'&&drafts.get('desktop:'+id).text.trim()===sentText.trim()){drafts.clear('desktop:'+id);if(selected.value?.id===id&&draft.value.trim()===sentText.trim())draft.value='';}attempts.delete(id);saveAttempts();}}catch{}}saveReceipts();}
+  async function checkReceipts(){
+    for(const [id,receipt] of Object.entries(receipts.value)){
+      if(!['sending','accepted','running','attention','unknown'].includes(receipt.state)||!receipt.requestId)continue;
+      const stillCurrent=()=>receipts.value[id]?.requestId===receipt.requestId&&receipts.value[id]?.state===receipt.state;
+      try{
+        const result=await request('desktop/receipt?requestId='+encodeURIComponent(receipt.requestId));
+        if(!stillCurrent())continue;
+        receipts.value={...receipts.value,[id]:{...receipt,...result}};
+        if(result.state!==receipt.state&&['completed','failed','interrupted','attention'].includes(result.state))publishNotice(id,{kind:result.state,turnId:result.turnId});
+        if(['accepted','running','attention','completed','failed','interrupted'].includes(result.state)){
+          const sentText=result.text??receipt.text;
+          attachments.clearSent(id,result.attachmentIds||receipt.attachmentIds||[]);
+          if(typeof sentText==='string'&&drafts.get('desktop:'+id).text.trim()===sentText.trim()){
+            drafts.clear('desktop:'+id);
+            if(selected.value?.id===id&&draft.value.trim()===sentText.trim())draft.value='';
+          }
+          attempts.delete(id);saveAttempts();
+        }
+      }catch(e){
+        if(stillCurrent()&&selected.value?.id===id)error.value=e.status===404?'服务没有找到这次发送记录。请核对原任务，未收到时点击“已核对未收到”解除等待。':e.message;
+      }
+    }
+    saveReceipts();
+  }
   async function resume(){if(document.hidden||recovering)return;recovering=true;try{closeStream?.();token=(await request('status')).token;uiToken.value=token;await loadThreads(false,true);await loadItems(false,true);await checkReceipts();await checkTaskNotices();startStream();}catch{streamState.value='reconnecting';}finally{recovering=false;}}
   function visibility(){if(document.hidden){savePosition();closeStream?.();streamState.value='paused';}else void resume();}
   function offline(){savePosition();closeStream?.();streamState.value='offline';}
