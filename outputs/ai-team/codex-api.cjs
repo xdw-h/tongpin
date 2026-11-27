@@ -9,6 +9,7 @@ function createCodexApi(bridge,options={}){
   const taskApi=require('./desktop-create.cjs').createTaskApi(options,json,body);
   const desktopApi=require('./desktop-api.cjs').createDesktopApi(options,json,body);
   const desktopExtras=require('./desktop-extras.cjs').createDesktopExtras(options,json,body);
+  const goalApi=require('./goal-control.cjs').createGoalApi(options,json,body);
   return async(req,res)=>{
     const url=new URL(req.url,'http://localhost');if(!url.pathname.startsWith('/api/codex/'))return false;
     // Protect the local account bridge from cross-origin requests and DNS rebinding.
@@ -17,9 +18,9 @@ function createCodexApi(bridge,options={}){
     else if(!/^(127\.0\.0\.1|localhost):\d+$/.test(host)){json(res,403,{error:'Codex 接口只允许本机访问'});return true;}
     if(req.headers.origin&&req.headers.origin!==`http://${host}`){json(res,403,{error:'不允许跨站调用 Codex'});return true;}
     if(req.method==='GET'&&url.pathname==='/api/codex/status'){json(res,200,{...bridge.status(),token});return true;}
-    if(/^\/api\/codex\/desktop\/(manage|management|diagnostics|projects|create|creation|live|history|summary|send|receipt|upload|attachment|image|result-file|events|stop|directory|requests|respond)$/.test(url.pathname)){
+    if(/^\/api\/codex\/desktop\/(goal|manage|management|diagnostics|projects|create|creation|live|history|summary|send|receipt|upload|attachment|image|result-file|events|stop|directory|requests|respond)$/.test(url.pathname)){
       if(req.headers['x-ai-team-token']!==token){json(res,403,{error:'请刷新页面后重试'});return true;}
-      return await manageApi(req,res,url)||await diagnosticsApi(req,res,url)||await taskApi(req,res,url)||await desktopExtras(req,res,url)||desktopApi(req,res,url);
+      return await goalApi(req,res,url)||await manageApi(req,res,url)||await diagnosticsApi(req,res,url)||await taskApi(req,res,url)||await desktopExtras(req,res,url)||desktopApi(req,res,url);
     }
     if(req.method==='GET'&&url.pathname.startsWith('/api/codex/desktop/')){
       if(req.headers['x-ai-team-token']!==token){json(res,403,{error:'请刷新页面后重试'});return true;}

@@ -10,6 +10,7 @@ class DesktopBridge{
     this.pipePath=process.env.CODEX_APP_TOOLS_PIPE_PATH||saved.pipePath;
     this.callerThreadId=process.env.CODEX_THREAD_ID||process.env.CODEX_SESSION_ID||saved.callerThreadId;
     this.timeoutMs=timeoutMs;
+    this.progress=new (require('./task-progress.cjs').TaskProgress)();
     if(configPath&&process.env.CODEX_APP_TOOLS_PIPE_PATH&&this.callerThreadId){fs.mkdirSync(path.dirname(configPath),{recursive:true});fs.writeFileSync(configPath,JSON.stringify({pipePath:this.pipePath,callerThreadId:this.callerThreadId}),'utf8');}
   }
   available(){return !!(this.pipePath&&this.callerThreadId);}
@@ -50,8 +51,25 @@ class DesktopBridge{
   async projects(){const result=await this.call('list_projects',{});return (result.projects||[]).filter(p=>p.projectKind==='local'&&p.hostId==='local').map(p=>({projectId:p.projectId,label:p.label,path:p.path,hostId:'local',projectKind:'local'}));}
   async create(projectId,prompt){return this.call('create_thread',{prompt,target:{type:'project',projectId,environment:{type:'local'}}});}
   async list(){
-    const result=await this.call('list_threads',{limit:50});
-    return [...(result.pinnedThreads||[]),...(result.threads||[])].filter((t,i,a)=>t.kind==='codex'&&(!t.hostId||t.hostId==='local')&&a.findIndex(x=>x.id===t.id)===i).map(t=>({id:t.id,name:t.title,cwd:t.cwd,updatedAt:t.updatedAt,kind:t.kind,hostId:t.hostId||'local',isUnread:t.isUnread,liveStatus:t.status}));
+    const recent=await this.call('list_threads',{limit:50});
+    const threads=new Map();
+    const add=rows=>{
+      for(const thread of rows||[]){
+        if(thread.kind==='codex'&&(!thread.hostId||thread.hostId==='local')&&!threads.has(thread.id))threads.set(thread.id,thread);
+      }
+    };
+    add(recent.pinnedThreads);
+    add(recent.threads);
+    let cursor;
+    const cursors=new Set();
+    do{
+      const page=await this.call('list_threads',{mode:'history',archived:false,limit:50,...cursor?{cursor}:{}});
+      add(page.threads);
+      cursor=page.nextCursor;
+      if(cursor&&cursors.has(cursor))throw Error('任务列表分页未推进，请刷新重试');
+      if(cursor)cursors.add(cursor);
+    }while(cursor);
+    return [...threads.values()].map(t=>({id:t.id,name:t.title,cwd:t.cwd,updatedAt:t.updatedAt,kind:t.kind,hostId:t.hostId||'local',isUnread:t.isUnread,liveStatus:t.status}));
   }
   async summary(threadId){const result=await this.call('read_thread',{threadId,hostId:'local',turnLimit:1,maxOutputCharsPerItem:300});if(result.thread?.kind!=='codex'||result.thread?.hostId&&result.thread.hostId!=='local')throw Error('仅支持本机任务');const turn=result.turns?.[0],liveStatus=result.thread?.status?.type||result.thread?.status||'unknown';const asyncPending=require('./async-questions.cjs').asyncRequests(threadId,{cwd:result.thread?.cwd,turns:turn?[{...turn,turnId:turn.id}]:[]}).length>0;const preview=(turn?.items||[]).findLast(i=>i.type==='agentMessage'&&i.text?.trim()&&!i.questions?.length&&['commentary','final_answer','final',undefined].includes(i.phase))?.text;const previewText=require('./summary-text.cjs').summaryText(preview);return {threadId,preview:previewText,liveStatus,latestTurn:turn?{id:turn.id,status:turn.status,startedAt:turn.startedAt}:null,requestsPending:liveStatus==='needsAttention'||asyncPending};}
   async read(threadId,cursor){
@@ -67,8 +85,9 @@ class DesktopBridge{
       if(item.type==='commandExecution')data.push({...common,type:item.type,command:item.command,status:item.status,exitCode:item.exitCode,aggregatedOutput:String(item.aggregatedOutput||'').slice(-2000)});
       if(item.type==='fileChange')data.push({...common,type:item.type,changes:item.changes,status:item.status});
       if(item.type==='mcpToolCall')data.push({...common,type:item.type,server:item.server,tool:item.tool,status:item.status});
+      if(item.type==='plan')data.push({...common,type:'plan',plan:item.plan,explanation:item.explanation});
     }
-    return {latestTurn:result.turns?.[0]?{id:result.turns[0].id,status:result.turns[0].status,startedAt:result.turns[0].startedAt}:null,turns:(result.turns||[]).map(t=>({id:t.id,status:t.status,startedAt:t.startedAt})),requestsPending:(result.thread?.status?.type||result.thread?.status)==='needsAttention',data,nextCursor:result.page?.nextCursor||null,liveStatus:result.thread?.status?.type||result.thread?.status||'unknown',thread:{id:result.thread?.id,name:result.thread?.title,cwd:result.thread?.cwd}};
+    return {...await this.progress.read(threadId),latestTurn:result.turns?.[0]?{id:result.turns[0].id,status:result.turns[0].status,startedAt:result.turns[0].startedAt}:null,turns:(result.turns||[]).map(t=>({id:t.id,status:t.status,startedAt:t.startedAt})),requestsPending:(result.thread?.status?.type||result.thread?.status)==='needsAttention',data,nextCursor:result.page?.nextCursor||null,liveStatus:result.thread?.status?.type||result.thread?.status||'unknown',thread:{id:result.thread?.id,name:result.thread?.title,cwd:result.thread?.cwd}};
   }
   async send(threadId,text){return this.call('send_message_to_thread',{threadId,hostId:'local',prompt:text});}
 }
