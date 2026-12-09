@@ -34,7 +34,7 @@ function createDesktopExtras({desktop,owner,attachments,images,resultFiles,ledge
    try{release=await owner.follow(threadId);if(disposed){release();return true;}await owner.snapshot(threadId);}catch(e){send('connection',{state:'unavailable',message:e.message});res.end();}return true;
   }
   if(req.method!=='POST'||!['upload','stop','directory','respond'].includes(action)){json(res,405,{error:'请求方法无效'});return true;}
-  let input;try{input=await body(req,action==='upload'?15*1024*1024:30000);}catch(e){json(res,400,{error:e.message});return true;}
+  let input;try{input=await body(req,action==='upload'?Infinity:30000);}catch(e){json(res,400,{error:e.message});return true;}
   if(!input||!validId(input.threadId)){json(res,400,{error:'任务编号无效'});return true;}
   try{
    const current=await desktop.read(input.threadId);

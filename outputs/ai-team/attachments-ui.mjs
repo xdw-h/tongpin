@@ -6,7 +6,7 @@ export function useAttachments(Vue,{threadId,getToken,notify}){
  try{saved=JSON.parse(localStorage.getItem('tongpin-attachments-v1')||'{}');}catch{}
  const persist=()=>{try{localStorage.setItem('tongpin-attachments-v1',JSON.stringify(saved));}catch{notify('附件草稿保存失败，请保持页面打开');}};
  const update=()=>{if(!queue)return;pending.value=queue.entries(threadId.value);uploading.value=pending.value.some(r=>r.status==='uploading');};
- queue=new UploadQueue({storage:pendingStorage(),send:(file,options)=>uploadFile(file,{...options,getToken}),completedCount:id=>(saved[id]||[]).length,isComplete:(id,fileId)=>(saved[id]||[]).some(f=>f.id===fileId),onChange:update,onStorageError:()=>{if(!warned){warned=true;notify('浏览器无法保存待上传文件，刷新前请重试或移除附件');}},onComplete:(id,file)=>{const next=[...(saved[id]||[]).filter(f=>f.id!==file.id),file];saved[id]=next;if(threadId.value===id)files.value=next;persist();}});
+ queue=new UploadQueue({storage:pendingStorage(),send:(file,options)=>uploadFile(file,{...options,getToken}),isComplete:(id,fileId)=>(saved[id]||[]).some(f=>f.id===fileId),onChange:update,onStorageError:()=>{if(!warned){warned=true;notify('浏览器无法保存待上传文件，刷新前请重试或移除附件');}},onComplete:(id,file)=>{const next=[...(saved[id]||[]).filter(f=>f.id!==file.id),file];saved[id]=next;if(threadId.value===id)files.value=next;persist();}});
  queue.ready.finally(()=>{restoring.value=false;update();});
  watch(threadId,id=>{files.value=Array.isArray(saved[id])?saved[id]:[];update();},{immediate:true});
  watch(files,value=>{if(threadId.value){saved[threadId.value]=value;persist();}},{deep:true,flush:'sync'});

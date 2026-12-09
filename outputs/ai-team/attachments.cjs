@@ -1,5 +1,4 @@
 const fs=require('node:fs'),path=require('node:path'),{randomUUID,createHash}=require('node:crypto');
-const MAX_FILE=10*1024*1024,MAX_FILES=5;
 const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
 class AttachmentStore{
  constructor(root){this.root=path.resolve(root);fs.mkdirSync(this.root,{recursive:true});}
@@ -7,8 +6,8 @@ class AttachmentStore{
   if(typeof threadId!=='string'||!threadId||threadId.length>80)throw Error('附件任务无效');
   const data=input?.data;
   // Repeating a regex group for every four characters can exhaust the stack.
-  if(typeof data!=='string'||!data.length||data.length>Math.ceil(MAX_FILE/3)*4||data.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}(?![\s\S])/.test(data))throw Error('附件内容无效或超过 10 MB');
-  const bytes=Buffer.from(input.data,'base64');if(!bytes.length||bytes.length>MAX_FILE)throw Error('附件必须在 1 字节至 10 MB 之间');
+  if(typeof data!=='string'||!data.length||data.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}(?![\s\S])/.test(data))throw Error('附件内容无效');
+  const bytes=Buffer.from(input.data,'base64');if(!bytes.length)throw Error('附件不能为空');
   const name=String(input.name||'附件').split(/[\\/]/).pop().replace(/[\x00-\x1f<>:"|?*]/g,'_').slice(0,150)||'附件';
   const ext=path.extname(name).toLowerCase();let mime='application/octet-stream';
   if(['.png','.jpg','.jpeg','.webp','.gif'].includes(ext)){
@@ -21,10 +20,10 @@ class AttachmentStore{
  }
  public(file){return {id:file.id,name:file.name,mime:file.mime,size:file.size};}
  resolve(threadId,ids=[]){
-  if(!Array.isArray(ids)||ids.length>MAX_FILES||new Set(ids).size!==ids.length)throw Error('每条消息最多附加 5 个不同附件');
+  if(!Array.isArray(ids)||new Set(ids).size!==ids.length)throw Error('附件列表无效或包含重复附件');
   return ids.map(id=>{if(!validId(id))throw Error('附件编号无效');let file;try{file=JSON.parse(fs.readFileSync(path.join(this.root,id,'metadata.json'),'utf8'));}catch{throw Error('附件已丢失，请重新上传');}
    if(file.threadId!==threadId)throw Error('附件不属于当前任务');const expected=path.join(this.root,id,file.name);if(file.path!==expected||path.dirname(expected)!==path.join(this.root,id)||!fs.statSync(expected).isFile())throw Error('附件路径无效');return file;
   });
  }
 }
-module.exports={AttachmentStore,MAX_FILE,MAX_FILES};
+module.exports={AttachmentStore};
