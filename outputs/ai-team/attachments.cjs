@@ -5,7 +5,9 @@ class AttachmentStore{
  constructor(root){this.root=path.resolve(root);fs.mkdirSync(this.root,{recursive:true});}
  save(threadId,input){
   if(typeof threadId!=='string'||!threadId||threadId.length>80)throw Error('附件任务无效');
-  if(typeof input?.data!=='string'||input.data.length>Math.ceil(MAX_FILE/3)*4||!input.data.length||!/^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.data))throw Error('附件内容无效或超过 10 MB');
+  const data=input?.data;
+  // Repeating a regex group for every four characters can exhaust the stack.
+  if(typeof data!=='string'||!data.length||data.length>Math.ceil(MAX_FILE/3)*4||data.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}(?![\s\S])/.test(data))throw Error('附件内容无效或超过 10 MB');
   const bytes=Buffer.from(input.data,'base64');if(!bytes.length||bytes.length>MAX_FILE)throw Error('附件必须在 1 字节至 10 MB 之间');
   const name=String(input.name||'附件').split(/[\\/]/).pop().replace(/[\x00-\x1f<>:"|?*]/g,'_').slice(0,150)||'附件';
   const ext=path.extname(name).toLowerCase();let mime='application/octet-stream';
